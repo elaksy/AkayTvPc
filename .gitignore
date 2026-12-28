@@ -1,10 +1,10 @@
-build/
+/build/
 .gradle/
 .kotlin/
 .idea/
 *.iml
 # Derlemede AkayTv deposundan çekilen ortak kaynaklar
-android/
+/android/
 # İmza anahtarları asla depoya girmesin
 *.p12
 *.jks
