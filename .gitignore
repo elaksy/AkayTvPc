@@ -1,0 +1,15 @@
+build/
+.gradle/
+.kotlin/
+.idea/
+*.iml
+# Derlemede AkayTv deposundan çekilen ortak kaynaklar
+android/
+# İmza anahtarları asla depoya girmesin
+*.p12
+*.jks
+*.keystore
+*.pfx
+ks.b64
+pw.txt
+*gizli-degerler*

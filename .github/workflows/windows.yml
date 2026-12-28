@@ -1,0 +1,156 @@
+name: Windows derle
+
+permissions:
+  contents: write
+
+on:
+  push:
+    branches: [ '**' ]
+    paths-ignore: [ 'README.md', '.gitignore' ]
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'   # her gün 06:17 (TR): Android kodu değiştiyse yeni sürüm
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  denetle:
+    runs-on: ubuntu-latest
+    outputs:
+      derle: ${{ steps.d.outputs.derle }}
+      android: ${{ steps.d.outputs.android }}
+    steps:
+      - id: d
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eo pipefail
+          SHA="$(gh api 'repos/elaksy/AkayTv/commits?sha=main&path=app&per_page=1' --jq '.[0].sha')"
+          echo "android=$SHA" >> "$GITHUB_OUTPUT"
+          DERLE=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            SON="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=1" --jq '.[0].body // ""')"
+            if grep -q "android: $SHA" <<< "$SON"; then DERLE=false; fi
+          fi
+          echo "derle=$DERLE" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: denetle
+    if: needs.denetle.outputs.derle == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ortak kaynakları indir (Android deposu)
+        uses: actions/checkout@v4
+        with:
+          repository: elaksy/AkayTv
+          ref: main
+          path: android
+
+      # Aktarımdan önceki deneme derlemesi 1.0.4'tü; numaralar onun üstünden devam eder
+      - name: Sürüm numarası
+        shell: bash
+        run: echo "AKAY_BUILD=$((GITHUB_RUN_NUMBER + 10))" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      # Android ile aynı Akay anahtarı: açık anahtar uygulamaya gömülür, kurulum dosyası özel anahtarla imzalanır
+      - name: İmza anahtarını hazırla
+        shell: bash
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+        run: |
+          if [ -z "$KS_B64" ]; then
+            echo "::warning::KEYSTORE_B64 yok: kurulum dosyası imzalanmayacak, güncelleme yayınlanmayacak."; exit 0
+          fi
+          set -o pipefail
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/akaytv.p12"
+          p12() { openssl pkcs12 -in "$RUNNER_TEMP/akaytv.p12" -passin env:KEYSTORE_PASS "$@" 2>/dev/null || openssl pkcs12 -legacy -in "$RUNNER_TEMP/akaytv.p12" -passin env:KEYSTORE_PASS "$@"; }
+          p12 -nocerts -nodes | openssl pkey -out "$RUNNER_TEMP/akay.key"
+          PUB="$(openssl pkey -in "$RUNNER_TEMP/akay.key" -pubout -outform DER | base64 -w0)"
+          echo "UPDATE_PUBKEY=$PUB" >> "$GITHUB_ENV"
+          echo "SIGN_KEY=1" >> "$GITHUB_ENV"
+
+      - name: Uygulamayı derle
+        shell: bash
+        env:
+          TMDB_KEY: ${{ secrets.TMDB_KEY }}
+        run: |
+          set -o pipefail
+          mkdir -p sonuc
+          gradle createDistributable --no-daemon --stacktrace 2>&1 | tee sonuc/derleme.log
+
+      - name: VLC bileşenini ekle
+        shell: pwsh
+        run: |
+          choco install vlc --version=3.0.21 -y --no-progress
+          if ($LASTEXITCODE -ne 0) { choco install vlc -y --no-progress }
+          $src = "C:\Program Files\VideoLAN\VLC"
+          $dst = "build\compose\binaries\main\app\AkayTV\vlc"
+          New-Item -ItemType Directory -Force $dst | Out-Null
+          Copy-Item "$src\libvlc.dll","$src\libvlccore.dll","$src\COPYING.txt" $dst
+          Copy-Item "$src\plugins" $dst -Recurse
+          if (-not (Test-Path "$dst\libvlc.dll")) { throw "VLC kopyalanamadı" }
+
+      - name: Kurulum dosyasını oluştur
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=1.0.$env:AKAY_BUILD" installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "Kurulum dosyası oluşturulamadı" }
+
+      - name: Akay anahtarıyla imzala
+        if: env.SIGN_KEY == '1'
+        shell: bash
+        run: |
+          openssl dgst -sha256 -sign "$RUNNER_TEMP/akay.key" -out build/installer/AkayTV-Kurulum.exe.sig build/installer/AkayTV-Kurulum.exe
+          rm -f "$RUNNER_TEMP/akay.key" "$RUNNER_TEMP/akaytv.p12"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AkayTV-Windows
+          path: build/installer/*
+
+      - name: Kur ve dene
+        shell: pwsh
+        run: .github/windows/dene.ps1
+
+      - name: Sürümü yayınla (yalnızca main)
+        if: github.ref == 'refs/heads/main' && env.SIGN_KEY == '1'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ANDROID_SHA: ${{ needs.denetle.outputs.android }}
+        run: |
+          # Zamanlanmış çalışma Android değişikliğinden doğar: onun yenilik notlarını göster
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then NOTES="$(cat android/yenilikler.txt 2>/dev/null)"; else NOTES="$(cat yenilikler.txt 2>/dev/null)"; fi
+          SUM="$(sha256sum build/installer/AkayTV-Kurulum.exe | cut -d' ' -f1)"
+          printf '%s\n\nandroid: %s\nsha256: %s\n' "$NOTES" "$ANDROID_SHA" "$SUM" > notes.txt
+          gh release create "win-$AKAY_BUILD" build/installer/AkayTV-Kurulum.exe build/installer/AkayTV-Kurulum.exe.sig \
+            --target "$GITHUB_SHA" --title "AkayTV Windows 1.0.$AKAY_BUILD" --notes-file notes.txt --latest
+
+      - name: Günlük ve ekran görüntülerini windows-sonuc dalına yaz
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p sonuc && cd sonuc
+          git init -q -b windows-sonuc
+          git config user.name "windows-bot"; git config user.email "bot@users.noreply.github.com"
+          echo "Kaynak: ${GITHUB_REF_NAME} ${GITHUB_SHA} run=${GITHUB_RUN_NUMBER}" > KAYNAK.txt
+          git add -A; git commit -qm "Windows derleme sonucu ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" windows-sonuc
