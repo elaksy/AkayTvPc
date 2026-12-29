@@ -1,6 +1,9 @@
 package com.akay.tv
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.PointerMatcher
+import androidx.compose.foundation.onClick
+import androidx.compose.ui.input.pointer.PointerButton
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -36,6 +39,11 @@ fun MouseLazyRow(
         horizontalArrangement = horizontalArrangement, verticalAlignment = verticalAlignment, content = content
     )
 }
+
+/** Uzun basmanın bilgisayardaki karşılığı: sağ tık. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun Modifier.rightClick(action: () -> Unit): Modifier =
+    onClick(matcher = PointerMatcher.mouse(PointerButton.Secondary), onClick = action)
 
 /** Android tuş kodu yerine masaüstü tuş kodu (yalnızca kanal numarası yazmak için kullanılır). */
 val Any.keyCode: Int get() = (this as? java.awt.event.KeyEvent)?.keyCode ?: 0

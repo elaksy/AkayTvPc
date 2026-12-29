@@ -49,6 +49,40 @@ object Desk {
         else -> null
     }
 
+    // ---------- hata analizi ----------
+    var showDiag by mutableStateOf(false)
+    private val logFile by lazy { File(filesDir, "akay.log") }
+    private val logExec = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "akay-kayit").apply { isDaemon = true } }
+
+    /** Olaylar diske de yazılır: uygulama donsa ya da kapatılsa bile iz kalır. */
+    fun appendLog(line: String) {
+        logExec.execute {
+            try {
+                if (logFile.length() > 512 * 1024) { val old = File(filesDir, "akay.eski.log"); old.delete(); logFile.renameTo(old) }
+                File(filesDir, "akay.log").appendText("${java.time.LocalDate.now()} $line\n")
+            } catch (e: Exception) { }
+        }
+    }
+
+    /** Arayüz 5 saniyeden uzun yanıt vermezse nerede takıldığını kaydeder. */
+    fun watchFreezes() {
+        Thread({
+            var reported = false
+            while (true) {
+                val pong = java.util.concurrent.CountDownLatch(1)
+                javax.swing.SwingUtilities.invokeLater { pong.countDown() }
+                if (!pong.await(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                    if (!reported) {
+                        val ui = Thread.getAllStackTraces().entries.firstOrNull { it.key.name.startsWith("AWT-EventQueue") }
+                        Diag.log("donma", "arayüz yanıt vermiyor: " + (ui?.value?.take(6)?.joinToString(" < ") ?: "?"))
+                        reported = true
+                    }
+                } else reported = false
+                Thread.sleep(2000)
+            }
+        }, "akay-donma").apply { isDaemon = true }.start()
+    }
+
     // ---------- ses / parlaklık ----------
     var volume: Int = 100
         set(v) { field = v.coerceIn(0, 100); prefs("akay_desktop").edit().putString("volume", field.toString()).apply() }
@@ -64,6 +98,7 @@ object Desk {
 
     fun fullscreen(on: Boolean) {
         val w = window ?: return
+        if (on != isFullscreen) Diag.log("pencere", if (on) "tam ekran" else "pencere kipi")
         if (on && !isFullscreen) { exitPip(); beforeFull = w.placement; w.placement = WindowPlacement.Fullscreen }
         else if (!on && isFullscreen) w.placement = beforeFull
     }

@@ -7,6 +7,12 @@ import android.view.RootView
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -48,6 +54,8 @@ fun main() {
     val app = Context()
     val activity = Activity(app)
     Diag.init(app)
+    Desk.watchFreezes()
+    Diag.log("uygulama", "açıldı · sürüm ${BuildConfig.VERSION_NAME}")
     ListCache.init(app)
     val st = AppState(app)
     Theme.idx = st.prefs.int("accent", 2)
@@ -82,6 +90,15 @@ fun main() {
         val icon = remember(Desk.appIcon) { BitmapPainter(org.jetbrains.skia.Image.makeFromEncoded(R.bytes(Desk.appIcon)).toComposeImageBitmap()) }
         LaunchedEffect(Unit) { Desk.appIcon = st.prefs.int("appIcon", 0).coerceIn(0, 6) }
 
+        // Arayüzde yakalanmayan hata: kaydet (sonraki açılışta rapor penceresi çıkar), sonra olağan akış
+        CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides WindowExceptionHandlerFactory { w ->
+            WindowExceptionHandler { e ->
+                try {
+                    java.io.File(Desk.filesDir, "crash.txt").writeText("Zaman: ${java.util.Date()}\n${e.stackTraceToString().take(6000)}\n\n" + Diag.report(activity))
+                } catch (x: Throwable) { }
+                DefaultWindowExceptionHandlerFactory.exceptionHandler(w).onException(e)
+            }
+        }) {
         Window(
             onCloseRequest = ::exitApplication,
             state = ws,
@@ -96,6 +113,7 @@ fun main() {
                         else if (Back.dispatch()) true
                         else if (Desk.isFullscreen) { Desk.fullscreen(false); true } else false
                     }
+                    e.key == Key.F12 -> { Desk.showDiag = !Desk.showDiag; true }
                     e.key == Key.F11 -> { Desk.fullscreen(!Desk.isFullscreen); true }
                     e.key == Key.F && e.isCtrlPressed && !PipState.active -> { SearchBus.request(); true }
                     else -> false
@@ -123,12 +141,37 @@ fun main() {
                             }
                         }
                         ToastHost()
+                        if (Desk.showDiag) DiagPanel()
                     }
                 }
             }
         }
+        }
     }
 }
+
+/** Hata analizi: son çökme ve son olaylar, kendiliğinden yenilenir. Hiçbir yere gönderilmez. */
+@Composable
+private fun DiagPanel() {
+    val ctx = LocalContext.current
+    var text by remember { mutableStateOf(Diag.report(ctx)) }
+    LaunchedEffect(Unit) { while (true) { delay(1000); text = Diag.report(ctx) } }
+    EscCloses { Desk.showDiag = false }
+    Column(Modifier.fillMaxSize().background(Color(0xF20E0F1A)).pointerInput(Unit) { detectTapGestures { } }.padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Hata analizi", Modifier.weight(1f), color = Color.White, fontSize = 20.sp)
+            TextButton(onClick = { Diag.share(ctx) }) { Text("Kopyala ve kaydet") }
+            TextButton(onClick = { Diag.clearCrash(); text = Diag.report(ctx) }) { Text("Çökme kaydını sil") }
+            TextButton(onClick = { Desk.showDiag = false }) { Text("Kapat (Esc)") }
+        }
+        SelectionContainer(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            Text(text, color = Color(0xFFCFD2EA), fontSize = 12.sp, fontFamily = FontFamily.Monospace)
+        }
+    }
+}
+
+@Composable
+fun EscCloses(close: () -> Unit) = androidx.activity.compose.BackHandler(true, close)
 
 /** Yalnızca derleme sunucusundaki deneme içindir (AKAY_PLAY değişkeni). */
 @Composable

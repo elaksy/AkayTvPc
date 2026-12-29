@@ -1,1 +1,4 @@
-• AkayTV artık Windows'ta: aynı ekranlar, listeler ve ayarlar
+• Arama kutularına klavyeyle yazılabiliyor
+• Oynatıcıda tam ekran düğmesi; oynatma tam ekran başlar (Ayarlar'dan kapatılabilir)
+• Hata analizi paneli (F12)
+• Listelerde sağ tık = uzun basma

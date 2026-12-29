@@ -59,6 +59,36 @@ say "Gezinme sonrası çalışıyor: $(-not $p.HasExited)"
 if (Test-Path "$env:AKAY_HOME\files\crash.txt") { Get-Content "$env:AKAY_HOME\files\crash.txt" | Add-Content $log }
 Get-Process AkayTV -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
 
+# 3) Özellik özellik deneme: klavye, arama, tam ekran, Esc, detay, hata analizi
+$env:AKAY_HOME = "$env:TEMP\akay-test"; seed $env:AKAY_HOME
+$p = Start-Process $exe -PassThru; Start-Sleep 25
+[System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 15
+$b = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+function tab($i) { click ([int]($b.Width * (2*$i+1) / 12)) ($b.Height - 34); Start-Sleep 6 }
+function keys($t) { [System.Windows.Forms.SendKeys]::SendWait($t); Start-Sleep 4 }
+
+click 400 80; Start-Sleep 2; keys 'matrix'; shot '20-ana-arama'
+keys '^a{BACKSPACE}'
+tab 1; click 400 84; Start-Sleep 2; keys 'trt'; shot '21-kanal-arama'
+click 400 214; Start-Sleep 14; shot '22-kanal-acildi'
+click 300 460; Start-Sleep 1; shot '23-kanal-dugmeler'
+click 755 26; Start-Sleep 3; shot '24-dugmeyle-kucult'
+keys '{F11}'; shot '25-f11'
+keys '{ESC}'; keys '{ESC}'; shot '26-esc-sonrasi'
+keys '{ESC}'; shot '27-esc-sonrasi-2'
+tab 2; click 400 84; Start-Sleep 2; keys 'matrix'; shot '28-film-arama'
+click 70 250; Start-Sleep 6; shot '29-film-detay'
+keys '{ESC}'
+tab 3; click 400 84; Start-Sleep 2; keys 'kurtlar'; shot '30-dizi-arama'
+tab 5; shot '31-ayarlar'
+click 250 400; Start-Sleep 5; shot '32-hesap-yonetimi'
+keys '{ESC}'
+keys '{F12}'; shot '33-hata-analizi'
+say "Özellik denemesi sonunda çalışıyor: $(-not $p.HasExited)"
+if (Test-Path "$env:AKAY_HOME\files\akay.log") { say '--- akay.log ---'; Get-Content "$env:AKAY_HOME\files\akay.log" | Add-Content $log }
+if (Test-Path "$env:AKAY_HOME\files\crash.txt") { say '--- ÇÖKME ---'; Get-Content "$env:AKAY_HOME\files\crash.txt" | Add-Content $log }
+Get-Process AkayTV -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+
 # 3) Oynatıcı (VLC)
 $env:AKAY_HOME = "$env:TEMP\akay-video"; seed $env:AKAY_HOME
 $url = 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8'   # herkese açık deneme yayını (HLS)

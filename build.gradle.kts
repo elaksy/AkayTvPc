@@ -54,6 +54,28 @@ val prepareShared by tasks.registering {
                 // Pencere yatayken de tam ekrana geçilebilsin
                 s = s.must("add(\"⤢ Küçült\" to { exitFull() })", "add((if (com.akay.tv.desktop.Desk.isFullscreen) \"⤢ Küçült\" else \"⛶ Tam ekran\") to { if (com.akay.tv.desktop.Desk.isFullscreen) exitFull() else enterFull() })", f.name)
             }
+            // --- Klavye: TV modunda arama kutusu kumandanın OK tuşunu bekler; bilgisayarda doğrudan yazılabilsin ---
+            if (f.name == "Browse.kt") {
+                s = s.must("val remote = tvMode()", "val remote = false", f.name)
+                s = s.must(".combinedClickable(onClick = onClick, onLongClick = onLong)", ".combinedClickable(onClick = onClick, onLongClick = onLong).rightClick { onLong?.invoke() }", f.name)
+            }
+            if (f.name == "Home.kt") {
+                s = s.must("val remote = tvMode()", "val remote = false", f.name)
+                s = s.must(".then(if (remote) Modifier.tvFocus(16.dp).clickable { editing = true } else Modifier)", ".then(Modifier.tvFocus(16.dp).clickable { editing = true })", f.name)
+            }
+            // --- Tam ekran: görünür düğme ve oynatma başlayınca tam ekran (Ayarlar'dan kapatılabilir) ---
+            if (f.name == "Player.kt") {
+                s = s.must("NeonBtn(\"🔒\") { locked = true; controls = false }", "NeonBtn(\"🔒\") { locked = true; controls = false }\n                                NeonBtn(if (com.akay.tv.desktop.Desk.isFullscreen) \"⤢ Küçült\" else \"⛶ Tam ekran\") { touch++; if (com.akay.tv.desktop.Desk.isFullscreen) exitFull() else enterFull() }", f.name)
+                s = s.must("pf.bool(\"autoFs\", false)", "pf.bool(\"autoFs\", true)", f.name).replace("pf.bool(\"autoFs\", false)", "pf.bool(\"autoFs\", true)")
+            }
+            if (f.name == "Settings.kt") {
+                s = s.must("SetSwitch(pf, \"autoFs\", false,", "SetSwitch(pf, \"autoFs\", true,", f.name)
+                s = s.must("GhostButton(\"🩺  Tanılama raporunu paylaş\") { Diag.share(ctx) }", "GhostButton(\"🩺  Tanılama raporunu paylaş\") { Diag.share(ctx) }\n                    GhostButton(\"🔎  Hata analizi (F12)\") { com.akay.tv.desktop.Desk.showDiag = true }", f.name)
+            }
+            if (f.name == "Diag.kt") {
+                s = s.must("while (buf.size > 300) buf.removeFirst()", "while (buf.size > 300) buf.removeFirst()\n        com.akay.tv.desktop.Desk.appendLog(buf.last)", f.name)
+                s = s.must("appendLine(\"Android ${'$'}{Build.VERSION.RELEASE} (API ${'$'}{Build.VERSION.SDK_INT}) · ${'$'}{Build.MANUFACTURER} ${'$'}{Build.MODEL} · ", "appendLine(\"${'$'}{Build.MANUFACTURER} (${'$'}{Build.VERSION.RELEASE}) · ", f.name)
+            }
             pkg.resolve(f.name).writeText(s)
         }
 

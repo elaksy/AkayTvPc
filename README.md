@@ -20,5 +20,5 @@ Gereken gizli değişkenler (Settings > Secrets and variables > Actions):
 Yerelde derlemek için Android deposunu `android/` klasörüne indirip `gradle createDistributable` çalıştır.
 
 ## Kullanım
-- Kısayollar: **Esc** geri, **F11** tam ekran, **Ctrl+F** arama
+- Kısayollar: **Esc** geri, **F11** tam ekran, **F12** hata analizi, **Ctrl+F** arama
 - Windows'ta olmayanlar: Chromecast, sesli arama. Hatırlatıcılar yalnızca uygulama açıkken bildirir.
