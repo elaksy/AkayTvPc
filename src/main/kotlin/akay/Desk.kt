@@ -101,6 +101,7 @@ object Desk {
         private set
 
     private var savedStyle = 0
+    private var wantFull = false
     private var savedPlace: WinUser.WINDOWPLACEMENT? = null
 
     /**
@@ -108,8 +109,11 @@ object Desk {
      * başlık çubuğunu bırakıyordu; bu yüzden çerçeve doğrudan Windows'a kaldırtılır.
      */
     fun fullscreen(on: Boolean) {
+        wantFull = on
         if (on == isFullscreen) return
         val f = frame ?: return
+        // Pencere henüz ekranda değilse (açılışta doğrudan oynatma) biraz sonra uygula
+        if (!f.isShowing) { javax.swing.Timer(250) { fullscreen(wantFull) }.apply { isRepeats = false }.start(); return }
         if (on) exitPip()
         try {
             val u = User32.INSTANCE
@@ -123,6 +127,8 @@ object Desk {
                 savedPlace = place
                 savedStyle = u.GetWindowLong(hwnd, WinUser.GWL_STYLE)
                 isFullscreen = true
+                // Ekranı kaplamış pencere önce normale alınır; yoksa çıkışta görev çubuğunun arkasına taşıyor
+                if (place.showCmd == WinUser.SW_SHOWMAXIMIZED) u.ShowWindow(hwnd, WinUser.SW_RESTORE)
                 // WS_CAPTION | WS_THICKFRAME kaldırılır
                 u.SetWindowLong(hwnd, WinUser.GWL_STYLE, savedStyle and (0x00C00000 or 0x00040000).inv())
                 val r = mon.rcMonitor

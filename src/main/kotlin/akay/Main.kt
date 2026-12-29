@@ -74,8 +74,10 @@ fun main() {
         val saved = Desk.prefs("akay_desktop")
         val width = saved.getString("w", null)?.toFloatOrNull()?.coerceIn(800f, 4000f) ?: 1280f
         val height = saved.getString("h", null)?.toFloatOrNull()?.coerceIn(560f, 2400f) ?: 800f
+        // Pencere ekrandan büyük açılmasın (yoksa başlık çubuğu ekran dışında kalıyor)
+        val area = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
         val ws = rememberWindowState(
-            size = DpSize(width.dp, height.dp), position = WindowPosition(Alignment.Center),
+            size = DpSize(minOf(width, area.width.toFloat()).dp, minOf(height, area.height.toFloat()).dp), position = WindowPosition(Alignment.Center),
             placement = if (saved.getString("max", null) == "1") WindowPlacement.Maximized else WindowPlacement.Floating
         )
         Desk.window = ws

@@ -15,6 +15,8 @@ using System; using System.Runtime.InteropServices;
 public class U {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, UIntPtr e);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
   [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
   [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
@@ -29,11 +31,11 @@ function shot($name) {
 }
 # Pencerenin gerçekten tam ekran olup olmadığını ölç: başlık çubuğu yok ve ekranın tamamını kaplıyor
 function olc($p, $ad) {
-  $p.Refresh(); $h = $p.MainWindowHandle; $r = New-Object U+R; [U]::GetWindowRect($h, [ref]$r) | Out-Null
+  $h = [U]::FindWindow([NullString]::Value, "AkayTV"); $r = New-Object U+R; [U]::GetWindowRect($h, [ref]$r) | Out-Null
   $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   $baslik = ([U]::GetWindowLong($h, -16) -band 0x00C00000) -eq 0x00C00000
   $tam = (-not $baslik) -and $r.L -le 0 -and $r.T -le 0 -and $r.Rt -ge $s.Width -and $r.B -ge $s.Height
-  say "ÖLÇÜM $ad : tamEkran=$tam baslik=$baslik pencere=$($r.L),$($r.T),$($r.Rt),$($r.B) ekran=$($s.Width)x$($s.Height)"
+  $kap = [U]::IsZoomed($h); say "ÖLÇÜM $ad : bulundu=$($h -ne [IntPtr]::Zero) tamEkran=$tam kapli=$kap baslik=$baslik pencere=$($r.L),$($r.T),$($r.Rt),$($r.B) ekran=$($s.Width)x$($s.Height)"
 }
 function click($x, $y) { [U]::SetCursorPos($x, $y) | Out-Null; [U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [U]::mouse_event(4,0,0,0,[UIntPtr]::Zero) }
 
@@ -89,7 +91,7 @@ keys '{ESC}'; shot '27-esc-sonrasi-2'
 tab 2; click 400 84; Start-Sleep 2; keys 'matrix'; shot '28-film-arama'
 click 70 250; Start-Sleep 6; shot '29-film-detay'
 keys '{ESC}'
-tab 3; click 400 84; Start-Sleep 2; keys 'a'; shot '30-dizi-arama'
+tab 3; click 400 84; Start-Sleep 2; keys 'the'; shot '30-dizi-arama'
 tab 5; shot '31-ayarlar'
 click 250 400; Start-Sleep 5; shot '32-hesap-yonetimi'
 keys '{ESC}'
