@@ -135,8 +135,10 @@ object Desk {
                 u.SetWindowPos(hwnd, null, r.left, r.top, r.right - r.left, r.bottom - r.top, flags)
             } else {
                 u.SetWindowLong(hwnd, WinUser.GWL_STYLE, savedStyle)
-                savedPlace?.let { u.SetWindowPlacement(hwnd, it) }
+                // Önce çerçeve geri gelsin, sonra boyut: aksi halde Java başlık payını unutup içeriği taşırıyor
                 u.SetWindowPos(hwnd, null, 0, 0, 0, 0, flags or 0x0001 or 0x0002 or 0x0004) // NOSIZE | NOMOVE | NOZORDER
+                savedPlace?.let { u.SetWindowPlacement(hwnd, it) }
+                javax.swing.SwingUtilities.invokeLater { f.invalidate(); f.validate(); f.repaint() }
                 isFullscreen = false
             }
             Diag.log("pencere", if (on) "tam ekran" else "pencere kipi")
