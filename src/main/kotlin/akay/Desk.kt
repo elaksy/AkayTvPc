@@ -101,51 +101,68 @@ object Desk {
         private set
 
     private var savedStyle = 0
-    private var wantFull = false
     private var savedPlace: WinUser.WINDOWPLACEMENT? = null
+    private var wasMax = false
+    private var wantFull = false
+    private var step = 0 // hızlı art arda basışta eski gecikmeli adımlar iptal olur
 
     /**
      * Gerçek tam ekran. Compose'un WindowPlacement.Fullscreen'i ekranı kaplamış pencerede
      * başlık çubuğunu bırakıyordu; bu yüzden çerçeve doğrudan Windows'a kaldırtılır.
+     * Ekranı kaplama / geri alma Java'ya yaptırılır ki çizim alanının boyutu doğru kalsın.
      */
     fun fullscreen(on: Boolean) {
         wantFull = on
         if (on == isFullscreen) return
-        val f = frame ?: return
+        val f = frame as? java.awt.Frame ?: return
         // Pencere henüz ekranda değilse (açılışta doğrudan oynatma) biraz sonra uygula
-        if (!f.isShowing) { javax.swing.Timer(250) { fullscreen(wantFull) }.apply { isRepeats = false }.start(); return }
+        if (!f.isShowing) { later(250) { fullscreen(wantFull) }; return }
         if (on) exitPip()
-        try {
-            val u = User32.INSTANCE
-            val hwnd = WinDef.HWND(Native.getWindowPointer(f))
-            val flags = 0x0020 or 0x0200 // SWP_FRAMECHANGED | SWP_NOOWNERZORDER
-            if (on) {
-                val place = WinUser.WINDOWPLACEMENT()
-                u.GetWindowPlacement(hwnd, place)
-                val mon = WinUser.MONITORINFO()
-                u.GetMonitorInfo(u.MonitorFromWindow(hwnd, WinUser.MONITOR_DEFAULTTONEAREST), mon)
-                savedPlace = place
-                savedStyle = u.GetWindowLong(hwnd, WinUser.GWL_STYLE)
-                isFullscreen = true
-                // Ekranı kaplamış pencere önce normale alınır; yoksa çıkışta görev çubuğunun arkasına taşıyor
-                if (place.showCmd == WinUser.SW_SHOWMAXIMIZED) u.ShowWindow(hwnd, WinUser.SW_RESTORE)
-                // WS_CAPTION | WS_THICKFRAME kaldırılır
-                u.SetWindowLong(hwnd, WinUser.GWL_STYLE, savedStyle and (0x00C00000 or 0x00040000).inv())
-                val r = mon.rcMonitor
-                u.SetWindowPos(hwnd, null, r.left, r.top, r.right - r.left, r.bottom - r.top, flags)
-            } else {
-                u.SetWindowLong(hwnd, WinUser.GWL_STYLE, savedStyle)
-                // Önce çerçeve geri gelsin, sonra boyut: aksi halde Java başlık payını unutup içeriği taşırıyor
-                u.SetWindowPos(hwnd, null, 0, 0, 0, 0, flags or 0x0001 or 0x0002 or 0x0004) // NOSIZE | NOMOVE | NOZORDER
-                savedPlace?.let { u.SetWindowPlacement(hwnd, it) }
-                javax.swing.SwingUtilities.invokeLater { f.invalidate(); f.validate(); f.repaint() }
-                isFullscreen = false
+        val mine = ++step
+        isFullscreen = on
+        Diag.log("pencere", if (on) "tam ekran" else "pencere kipi")
+        if (on) {
+            if (savedPlace == null) wasMax = f.extendedState and java.awt.Frame.MAXIMIZED_BOTH == java.awt.Frame.MAXIMIZED_BOTH
+            if (wasMax) f.extendedState = java.awt.Frame.NORMAL
+            later(120) { if (mine == step) native(f) { u, hwnd -> cover(u, hwnd) } }
+        } else {
+            native(f) { u, hwnd -> uncover(u, hwnd) }
+            later(120) {
+                if (mine != step) return@later
+                if (wasMax && !PipState.inPip) f.extendedState = java.awt.Frame.MAXIMIZED_BOTH
+                later(500) { Diag.log("pencere", "boyut ${f.width}x${f.height}, içerik ${configuration.screenWidthDp}x${configuration.screenHeightDp}") }
             }
-            Diag.log("pencere", if (on) "tam ekran" else "pencere kipi")
-        } catch (e: Throwable) {
-            isFullscreen = false
-            Diag.log("pencere", "tam ekran yapılamadı: ${e.message}")
         }
+    }
+
+    private fun later(ms: Int, block: () -> Unit) = javax.swing.Timer(ms) { block() }.apply { isRepeats = false }.start()
+
+    private fun native(f: java.awt.Window, block: (User32, WinDef.HWND) -> Unit) {
+        try { block(User32.INSTANCE, WinDef.HWND(Native.getWindowPointer(f))) }
+        catch (e: Throwable) { Diag.log("pencere", "tam ekran yapılamadı: ${e.message}") }
+    }
+
+    private const val FRAME_FLAGS = 0x0020 or 0x0200 // SWP_FRAMECHANGED | SWP_NOOWNERZORDER
+
+    private fun cover(u: User32, hwnd: WinDef.HWND) {
+        val mon = WinUser.MONITORINFO()
+        u.GetMonitorInfo(u.MonitorFromWindow(hwnd, WinUser.MONITOR_DEFAULTTONEAREST), mon)
+        if (savedPlace == null) {
+            savedPlace = WinUser.WINDOWPLACEMENT().also { u.GetWindowPlacement(hwnd, it) }
+            savedStyle = u.GetWindowLong(hwnd, WinUser.GWL_STYLE)
+        }
+        // WS_CAPTION | WS_THICKFRAME kaldırılır
+        u.SetWindowLong(hwnd, WinUser.GWL_STYLE, savedStyle and (0x00C00000 or 0x00040000).inv())
+        val r = mon.rcMonitor
+        u.SetWindowPos(hwnd, null, r.left, r.top, r.right - r.left, r.bottom - r.top, FRAME_FLAGS)
+    }
+
+    private fun uncover(u: User32, hwnd: WinDef.HWND) {
+        val place = savedPlace ?: return // çerçeve henüz kaldırılmadıysa yapılacak bir şey yok
+        u.SetWindowLong(hwnd, WinUser.GWL_STYLE, savedStyle)
+        u.SetWindowPos(hwnd, null, 0, 0, 0, 0, FRAME_FLAGS or 0x0001 or 0x0002 or 0x0004) // NOSIZE | NOMOVE | NOZORDER
+        u.SetWindowPlacement(hwnd, place)
+        savedPlace = null
     }
 
     fun orientation(value: Int) = fullscreen(value == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)
