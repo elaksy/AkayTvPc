@@ -19,6 +19,9 @@ import androidx.compose.ui.window.WindowState
 import com.akay.tv.Diag
 import com.akay.tv.PipState
 import com.sun.jna.Native
+import com.sun.jna.platform.win32.User32
+import com.sun.jna.platform.win32.WinDef
+import com.sun.jna.platform.win32.WinUser
 import com.sun.jna.win32.StdCallLibrary
 import java.awt.SystemTray
 import java.awt.TrayIcon
@@ -93,14 +96,48 @@ object Desk {
 
     // ---------- pencere ----------
     var window: WindowState? = null
-    val isFullscreen: Boolean get() = window?.placement == WindowPlacement.Fullscreen
-    private var beforeFull = WindowPlacement.Floating
+    var frame: java.awt.Window? = null
+    var isFullscreen by mutableStateOf(false)
+        private set
 
+    private var savedStyle = 0
+    private var savedPlace: WinUser.WINDOWPLACEMENT? = null
+
+    /**
+     * Gerçek tam ekran. Compose'un WindowPlacement.Fullscreen'i ekranı kaplamış pencerede
+     * başlık çubuğunu bırakıyordu; bu yüzden çerçeve doğrudan Windows'a kaldırtılır.
+     */
     fun fullscreen(on: Boolean) {
-        val w = window ?: return
-        if (on != isFullscreen) Diag.log("pencere", if (on) "tam ekran" else "pencere kipi")
-        if (on && !isFullscreen) { exitPip(); beforeFull = w.placement; w.placement = WindowPlacement.Fullscreen }
-        else if (!on && isFullscreen) w.placement = beforeFull
+        if (on == isFullscreen) return
+        val f = frame ?: return
+        if (on) exitPip()
+        try {
+            val u = User32.INSTANCE
+            val hwnd = WinDef.HWND(Native.getWindowPointer(f))
+            val flags = 0x0020 or 0x0200 // SWP_FRAMECHANGED | SWP_NOOWNERZORDER
+            if (on) {
+                val place = WinUser.WINDOWPLACEMENT()
+                u.GetWindowPlacement(hwnd, place)
+                val mon = WinUser.MONITORINFO()
+                u.GetMonitorInfo(u.MonitorFromWindow(hwnd, WinUser.MONITOR_DEFAULTTONEAREST), mon)
+                savedPlace = place
+                savedStyle = u.GetWindowLong(hwnd, WinUser.GWL_STYLE)
+                isFullscreen = true
+                // WS_CAPTION | WS_THICKFRAME kaldırılır
+                u.SetWindowLong(hwnd, WinUser.GWL_STYLE, savedStyle and (0x00C00000 or 0x00040000).inv())
+                val r = mon.rcMonitor
+                u.SetWindowPos(hwnd, null, r.left, r.top, r.right - r.left, r.bottom - r.top, flags)
+            } else {
+                u.SetWindowLong(hwnd, WinUser.GWL_STYLE, savedStyle)
+                savedPlace?.let { u.SetWindowPlacement(hwnd, it) }
+                u.SetWindowPos(hwnd, null, 0, 0, 0, 0, flags or 0x0001 or 0x0002 or 0x0004) // NOSIZE | NOMOVE | NOZORDER
+                isFullscreen = false
+            }
+            Diag.log("pencere", if (on) "tam ekran" else "pencere kipi")
+        } catch (e: Throwable) {
+            isFullscreen = false
+            Diag.log("pencere", "tam ekran yapılamadı: ${e.message}")
+        }
     }
 
     fun orientation(value: Int) = fullscreen(value == android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE)

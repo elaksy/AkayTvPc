@@ -15,6 +15,9 @@ using System; using System.Runtime.InteropServices;
 public class U {
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, UIntPtr e);
+  [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
+  [StructLayout(LayoutKind.Sequential)] public struct R { public int L, T, Rt, B; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
 }
 "@
 function shot($name) {
@@ -23,6 +26,14 @@ function shot($name) {
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
   $bmp.Save("$out\$name.png"); $g.Dispose(); $bmp.Dispose()
+}
+# Pencerenin gerçekten tam ekran olup olmadığını ölç: başlık çubuğu yok ve ekranın tamamını kaplıyor
+function olc($p, $ad) {
+  $p.Refresh(); $h = $p.MainWindowHandle; $r = New-Object U+R; [U]::GetWindowRect($h, [ref]$r) | Out-Null
+  $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+  $baslik = ([U]::GetWindowLong($h, -16) -band 0x00C00000) -eq 0x00C00000
+  $tam = (-not $baslik) -and $r.L -le 0 -and $r.T -le 0 -and $r.Rt -ge $s.Width -and $r.B -ge $s.Height
+  say "ÖLÇÜM $ad : tamEkran=$tam baslik=$baslik pencere=$($r.L),$($r.T),$($r.Rt),$($r.B) ekran=$($s.Width)x$($s.Height)"
 }
 function click($x, $y) { [U]::SetCursorPos($x, $y) | Out-Null; [U]::mouse_event(2,0,0,0,[UIntPtr]::Zero); [U]::mouse_event(4,0,0,0,[UIntPtr]::Zero) }
 
@@ -70,16 +81,15 @@ function keys($t) { [System.Windows.Forms.SendKeys]::SendWait($t); Start-Sleep 4
 click 400 80; Start-Sleep 2; keys 'matrix'; shot '20-ana-arama'
 keys '^a{BACKSPACE}'
 tab 1; click 400 84; Start-Sleep 2; keys 'trt'; shot '21-kanal-arama'
-click 400 214; Start-Sleep 14; shot '22-kanal-acildi'
+click 400 214; Start-Sleep 14; shot '22-kanal-acildi'; olc $p 'kanal açılınca'
 click 300 460; Start-Sleep 1; shot '23-kanal-dugmeler'
-click 755 26; Start-Sleep 3; shot '24-dugmeyle-kucult'
-keys '{F11}'; shot '25-f11'
+keys '{F11}'; shot '25-f11'; olc $p 'F11 sonrası'
 keys '{ESC}'; keys '{ESC}'; shot '26-esc-sonrasi'
 keys '{ESC}'; shot '27-esc-sonrasi-2'
 tab 2; click 400 84; Start-Sleep 2; keys 'matrix'; shot '28-film-arama'
 click 70 250; Start-Sleep 6; shot '29-film-detay'
 keys '{ESC}'
-tab 3; click 400 84; Start-Sleep 2; keys 'kurtlar'; shot '30-dizi-arama'
+tab 3; click 400 84; Start-Sleep 2; keys 'a'; shot '30-dizi-arama'
 tab 5; shot '31-ayarlar'
 click 250 400; Start-Sleep 5; shot '32-hesap-yonetimi'
 keys '{ESC}'
@@ -93,10 +103,12 @@ Get-Process AkayTV -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sl
 $env:AKAY_HOME = "$env:TEMP\akay-video"; seed $env:AKAY_HOME
 $url = 'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8'   # herkese açık deneme yayını (HLS)
 $env:AKAY_PLAY = $url
-$p = Start-Process $exe -PassThru; Start-Sleep 14; shot '09-oynatici'; Start-Sleep 9; shot '10-oynatici'
-# Ekrana tıkla: düğmeler gizliyse gelsin
+$p = Start-Process $exe -PassThru; Start-Sleep 14; shot '09-oynatici'; olc $p 'oynatıcı açılışı'; Start-Sleep 9; shot '10-oynatici'
 $b = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-click ([int]($b.Width * 0.3)) ([int]($b.Height * 0.6)); Start-Sleep 2; shot '11-dugmeler'
+function goster { click ([int]($b.Width * 0.3)) ([int]($b.Height * 0.6)); Start-Sleep 2 }
+goster; shot '11-dugmeler'
+keys '{F11}'; olc $p 'F11 ile küçültme'; shot '12-pencere'
+keys '{F11}'; olc $p 'F11 ile büyütme'; shot '13-tam'
 say "Oynatıcı çalışıyor: $(-not $p.HasExited)  adres: $url"
 if (Test-Path "$env:AKAY_HOME\files\rapor.txt") { Get-Content "$env:AKAY_HOME\files\rapor.txt" | Add-Content $log }
 if (Test-Path "$env:AKAY_HOME\files\crash.txt") { Get-Content "$env:AKAY_HOME\files\crash.txt" | Add-Content $log }

@@ -79,10 +79,10 @@ fun main() {
             placement = if (saved.getString("max", null) == "1") WindowPlacement.Maximized else WindowPlacement.Floating
         )
         Desk.window = ws
-        LaunchedEffect(ws.size, ws.placement) {
+        LaunchedEffect(ws.size, ws.placement, Desk.isFullscreen) {
             delay(400)
             Desk.windowChanged()
-            if (!PipState.inPip && ws.placement != WindowPlacement.Fullscreen) {
+            if (!PipState.inPip && !Desk.isFullscreen) {
                 saved.edit().putString("max", if (ws.placement == WindowPlacement.Maximized) "1" else "0").apply()
                 if (ws.placement == WindowPlacement.Floating) saved.edit().putString("w", ws.size.width.value.toString()).putString("h", ws.size.height.value.toString()).apply()
             }
@@ -120,6 +120,7 @@ fun main() {
                 }
             }
         ) {
+            Desk.frame = window
             BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF0E0F1A))) {
                 val cfg = Configuration(maxWidth.value.toInt(), maxHeight.value.toInt())
                 Desk.configuration = cfg
